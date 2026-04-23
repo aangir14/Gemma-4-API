@@ -1,5 +1,6 @@
 import os
 import torch
+import math
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
@@ -35,6 +36,11 @@ else:
         low_cpu_mem_usage=True,
     )
 logger.info("Model loaded successfully!")
+
+def sanitize_logprob(val: float) -> float:
+    if math.isinf(val) or math.isnan(val):
+        return -9999.0 if val < 0 else 9999.0
+    return val
 
 class GenerateRequest(BaseModel):
     prompt: str
@@ -114,7 +120,7 @@ async def generate_text(request: GenerateRequest):
                 
                 # Get the token that was actually selected
                 selected_token_id = generated_ids[idx].item()
-                selected_logprob = log_probs[selected_token_id].item()
+                selected_logprob = sanitize_logprob(log_probs[selected_token_id].item())
                 selected_token = tokenizer.decode([selected_token_id])
                 
                 # Get top k logprobs
@@ -124,7 +130,7 @@ async def generate_text(request: GenerateRequest):
                     top_logprobs_list = [
                         TokenLogprob(
                             token=tokenizer.decode([idx.item()]),
-                            logprob=logprob.item()
+                            logprob=sanitize_logprob(logprob.item())
                         )
                         for logprob, idx in zip(top_k_logprobs, top_k_indices)
                     ]
