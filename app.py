@@ -2,7 +2,7 @@ import os
 import torch
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
 from typing import Optional, List, Dict
 import logging
 
@@ -19,12 +19,21 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 # Load model and tokenizer
 logger.info(f"Loading model {MODEL_NAME} on {device}...")
 tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_NAME,
-    torch_dtype=torch.bfloat16 if device == "cuda" else torch.float32,
-    device_map="auto",
-    load_in_8bit=True if device == "cuda" else False,  # 8-bit quantization for efficiency
-)
+
+if device == "cuda":
+    quantization_config = BitsAndBytesConfig(load_in_8bit=True)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        torch_dtype=torch.bfloat16,
+        device_map="auto",
+        quantization_config=quantization_config,
+    )
+else:
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        torch_dtype=torch.float32,
+        device_map="auto",
+    )
 logger.info("Model loaded successfully!")
 
 class GenerateRequest(BaseModel):
