@@ -32,7 +32,6 @@ else:
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_NAME,
         torch_dtype=torch.float32,
-        device_map="auto",
     )
 logger.info("Model loaded successfully!")
 
