@@ -31,7 +31,8 @@ if device == "cuda":
 else:
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_NAME,
-        torch_dtype=torch.float32,
+        torch_dtype=torch.bfloat16,
+        low_cpu_mem_usage=True,
     )
 logger.info("Model loaded successfully!")
 
