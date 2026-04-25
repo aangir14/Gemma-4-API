@@ -152,6 +152,8 @@ async def generate_text(request: GenerateRequest):
                     top_logprobs=top_logprobs_list
                 ))
         
+        logger.info(f"--- API CALL ---\nPROMPT:\n{request.prompt}\n\nRESPONSE:\n{generated_text}\n----------------")
+
         return GenerateResponse(
             generated_text=generated_text,
             prompt_tokens=prompt_tokens,
