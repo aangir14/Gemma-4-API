@@ -2,7 +2,7 @@ import os
 import torch
 import math
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
 from typing import Optional, List, Dict
 import logging
@@ -43,6 +43,7 @@ def sanitize_logprob(val: float) -> float:
     return val
 
 class GenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
     prompt: str
     max_tokens: Optional[int] = 100
     temperature: Optional[float] = 0.7
@@ -90,17 +91,27 @@ async def generate_text(request: GenerateRequest):
         inputs = tokenizer(request.prompt, return_tensors="pt").to(device)
         prompt_tokens = inputs.input_ids.shape[1]
         
+        # Collect extra parameters (like do_sample, max_new_tokens)
+        extra_kwargs = request.model_extra or {}
+        
+        # Determine max_new_tokens (fallback to max_tokens if not provided in extra)
+        max_new_tokens = extra_kwargs.pop("max_new_tokens", request.max_tokens)
+        
+        # Determine do_sample (fallback to True if not provided in extra)
+        do_sample = extra_kwargs.pop("do_sample", True)
+
         # Generate with logprobs if requested
         with torch.no_grad():
             outputs = model.generate(
                 **inputs,
-                max_new_tokens=request.max_tokens,
+                max_new_tokens=max_new_tokens,
                 temperature=request.temperature,
                 top_p=request.top_p,
-                do_sample=True,
+                do_sample=do_sample,
                 return_dict_in_generate=True,
                 output_scores=request.return_logprobs,  # Enable logprobs
                 pad_token_id=tokenizer.eos_token_id,
+                **extra_kwargs  # Pass any other extra fields to generate()
             )
         
         # Decode generated text
