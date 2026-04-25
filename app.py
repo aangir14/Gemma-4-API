@@ -157,8 +157,26 @@ async def generate_text(request: GenerateRequest):
                     top_logprobs=top_logprobs_list
                 ))
         
-        logger.info(f"--- API CALL ---\nPROMPT:\n{request.prompt}\n\nRESPONSE:\n{generated_text}\n----------------")
-
+        # Log the complete API interaction clearly
+        prompt_to_log = prompt_text if 'prompt_text' in locals() else request.prompt
+        
+        print("="*50, flush=True)
+        print(f"🚀 API CALL - Tokens (In: {prompt_tokens}, Out: {completion_tokens})", flush=True)
+        print("="*50, flush=True)
+        print("📝 PROMPT GIVEN TO MODEL:", flush=True)
+        print(prompt_to_log, flush=True)
+        print("-" * 50, flush=True)
+        print("🤖 MODEL RESPONSE:", flush=True)
+        print(generated_text, flush=True)
+        
+        if request.return_logprobs and logprobs_data:
+            print("-" * 50, flush=True)
+            print(f"📊 LOGPROBS (Top {len(logprobs_data)} tokens):", flush=True)
+            for lp in logprobs_data[:10]:  # Print first 10 for brevity
+                print(f"  '{lp.token}' -> {lp.logprob:.4f}", flush=True)
+            if len(logprobs_data) > 10:
+                print(f"  ... (and {len(logprobs_data) - 10} more)", flush=True)
+        print("="*50 + "\n", flush=True)
         return GenerateResponse(
             generated_text=generated_text,
             prompt_tokens=prompt_tokens,
