@@ -88,7 +88,12 @@ def health_check():
 async def generate_text(request: GenerateRequest):
     try:
         # Tokenize input
-        inputs = tokenizer(request.prompt, return_tensors="pt").to(device)
+        if hasattr(tokenizer, "apply_chat_template") and tokenizer.chat_template is not None:
+            prompt_text = tokenizer.apply_chat_template([{"role": "user", "content": request.prompt}], tokenize=False, add_generation_prompt=True)
+            inputs = tokenizer(prompt_text, return_tensors="pt").to(device)
+        else:
+            inputs = tokenizer(request.prompt, return_tensors="pt").to(device)
+            
         prompt_tokens = inputs.input_ids.shape[1]
         
         # Collect extra parameters (like do_sample, max_new_tokens)
