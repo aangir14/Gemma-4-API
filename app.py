@@ -105,50 +105,47 @@ async def generate_text(request: GenerateRequest):
         # Determine do_sample (fallback to True if not provided in extra)
         do_sample = extra_kwargs.pop("do_sample", True)
 
-        # Generate with logprobs if requested
-        with torch.no_grad():
-            outputs = model.generate(
-                **inputs,
-                max_new_tokens=max_new_tokens,
-                temperature=request.temperature,
-                top_p=request.top_p,
-                do_sample=do_sample,
-                return_dict_in_generate=True,
-                output_scores=request.return_logprobs,  # Enable logprobs
-                pad_token_id=tokenizer.eos_token_id,
-                **extra_kwargs  # Pass any other extra fields to generate()
-            )
-        
-        # Decode generated text
-        generated_ids = outputs.sequences[0][prompt_tokens:]
-        generated_text = tokenizer.decode(generated_ids, skip_special_tokens=True)
-        completion_tokens = len(generated_ids)
-        
-        # Process logprobs if requested
+        # Process generation or logprobs
         logprobs_data = None
-        if request.return_logprobs and hasattr(outputs, 'scores'):
-            logprobs_data = []
-            scores = outputs.scores  # List of tensors, one per generated token
+        
+        if request.return_logprobs:
+            # User wants ONLY prompt logprobs and NO generated text
+            with torch.no_grad():
+                outputs = model(**inputs)
             
-            for idx, score_tensor in enumerate(scores):
-                # Convert logits to log probabilities
-                log_probs = torch.nn.functional.log_softmax(score_tensor[0], dim=-1)
+            generated_text = ""
+            completion_tokens = 0
+            logprobs_data = []
+            
+            # Shift logits and labels so that token at index i predicts token at index i+1
+            shift_logits = outputs.logits[0, :-1, :].contiguous()
+            shift_labels = inputs.input_ids[0, 1:].contiguous()
+            
+            # The very first token doesn't have a logprob from a previous token prediction
+            first_token_id = inputs.input_ids[0, 0].item()
+            first_token_str = tokenizer.decode([first_token_id])
+            logprobs_data.append(LogprobInfo(
+                token=first_token_str,
+                logprob=0.0,
+                top_logprobs=None
+            ))
+            
+            for idx in range(len(shift_labels)):
+                log_probs = torch.nn.functional.log_softmax(shift_logits[idx], dim=-1)
                 
-                # Get the token that was actually selected
-                selected_token_id = generated_ids[idx].item()
+                selected_token_id = shift_labels[idx].item()
                 selected_logprob = sanitize_logprob(log_probs[selected_token_id].item())
                 selected_token = tokenizer.decode([selected_token_id])
                 
-                # Get top k logprobs
                 top_logprobs_list = None
                 if request.top_logprobs and request.top_logprobs > 0:
                     top_k_logprobs, top_k_indices = torch.topk(log_probs, k=min(request.top_logprobs, len(log_probs)))
                     top_logprobs_list = [
                         TokenLogprob(
-                            token=tokenizer.decode([idx.item()]),
-                            logprob=sanitize_logprob(logprob.item())
+                            token=tokenizer.decode([k_idx.item()]),
+                            logprob=sanitize_logprob(k_lp.item())
                         )
-                        for logprob, idx in zip(top_k_logprobs, top_k_indices)
+                        for k_lp, k_idx in zip(top_k_logprobs, top_k_indices)
                     ]
                 
                 logprobs_data.append(LogprobInfo(
@@ -156,6 +153,24 @@ async def generate_text(request: GenerateRequest):
                     logprob=selected_logprob,
                     top_logprobs=top_logprobs_list
                 ))
+                
+        else:
+            # Normal generation without logprobs
+            with torch.no_grad():
+                outputs = model.generate(
+                    **inputs,
+                    max_new_tokens=max_new_tokens,
+                    temperature=request.temperature,
+                    top_p=request.top_p,
+                    do_sample=do_sample,
+                    pad_token_id=tokenizer.eos_token_id,
+                    **extra_kwargs  # Pass any other extra fields to generate()
+                )
+            
+            # Decode generated text
+            generated_ids = outputs[0][prompt_tokens:]
+            generated_text = tokenizer.decode(generated_ids, skip_special_tokens=True)
+            completion_tokens = len(generated_ids)
         
         # Log the complete API interaction clearly
         prompt_to_log = prompt_text if 'prompt_text' in locals() else request.prompt
